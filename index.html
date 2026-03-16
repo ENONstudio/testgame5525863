@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Tap Jump テストゲーム</title>
+  <style>
+    :root {
+      --bg1: #0f172a;
+      --bg2: #1e293b;
+      --accent: #22c55e;
+      --danger: #ef4444;
+      --text: #e5e7eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+      color: var(--text);
+      background: linear-gradient(180deg, var(--bg1), var(--bg2));
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+    }
+    .wrap {
+      width: min(100vw, 460px);
+      padding: 16px;
+    }
+    .panel {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 20px;
+      padding: 16px;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 1.3rem;
+    }
+    p {
+      margin: 6px 0;
+      line-height: 1.5;
+      font-size: 0.95rem;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+      font-weight: 700;
+    }
+    canvas {
+      width: 100%;
+      aspect-ratio: 9 / 16;
+      display: block;
+      border-radius: 16px;
+      background: linear-gradient(180deg, #0ea5e9 0%, #38bdf8 45%, #fde68a 45%, #f59e0b 100%);
+      touch-action: manipulation;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    button {
+      border: none;
+      border-radius: 14px;
+      padding: 14px 16px;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .main { background: var(--accent); color: #062b12; }
+    .sub { background: rgba(255,255,255,0.12); color: var(--text); }
+    .footer {
+      margin-top: 10px;
+      opacity: 0.85;
+      font-size: 0.88rem;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.12);
+      font-size: 0.8rem;
+      margin-bottom: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="panel">
+      <div class="badge">GitHub Pages テスト用</div>
+      <h1>Tap Jump</h1>
+      <p>画面タップでジャンプ。赤い障害物をよけて、どこまで進めるか試す簡単ゲームです。</p>
+      <div class="topbar">
+        <div>Score: <span id="score">0</span></div>
+        <div>Best: <span id="best">0</span></div>
+      </div>
+      <canvas id="game" width="360" height="640"></canvas>
+      <div class="controls">
+        <button class="main" id="startBtn">スタート / リスタート</button>
+        <button class="sub" id="jumpBtn">ジャンプ</button>
+      </div>
+      <div class="footer">iPhoneでは Safari でも動作します。GitHub Pages に上げればそのまま確認できます。</div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const bestEl = document.getElementById('best');
+    const startBtn = document.getElementById('startBtn');
+    const jumpBtn = document.getElementById('jumpBtn');
+
+    let best = Number(localStorage.getItem('tapjump-best') || 0);
+    bestEl.textContent = best;
+
+    const groundY = 520;
+    const player = {
+      x: 70,
+      y: groundY,
+      w: 42,
+      h: 42,
+      vy: 0,
+      gravity: 0.95,
+      jump: -15,
+      onGround: true
+    };
+
+    let obstacles = [];
+    let frame = 0;
+    let score = 0;
+    let running = false;
+    let speed = 5.5;
+    let spawnTimer = 0;
+
+    function resetGame() {
+      obstacles = [];
+      frame = 0;
+      score = 0;
+      speed = 5.5;
+      spawnTimer = 0;
+      player.y = groundY;
+      player.vy = 0;
+      player.onGround = true;
+      scoreEl.textContent = score;
+      running = true;
+    }
+
+    function jump() {
+      if (!running) return;
+      if (player.onGround) {
+        player.vy = player.jump;
+        player.onGround = false;
+      }
+    }
+
+    function addObstacle() {
+      const h = 30 + Math.random() * 42;
+      const w = 22 + Math.random() * 26;
+      obstacles.push({
+        x: canvas.width + 20,
+        y: groundY + player.h - h,
+        w, h,
+        passed: false
+      });
+    }
+
+    function hit(a, b) {
+      return a.x < b.x + b.w &&
+             a.x + a.w > b.x &&
+             a.y < b.y + b.h &&
+             a.y + a.h > b.y;
+    }
+
+    function endGame() {
+      running = false;
+      if (score > best) {
+        best = score;
+        localStorage.setItem('tapjump-best', String(best));
+        bestEl.textContent = best;
+      }
+      draw();
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 30px sans-serif';
+      ctx.fillText('GAME OVER', canvas.width / 2, 240);
+      ctx.font = '20px sans-serif';
+      ctx.fillText('スコア: ' + score, canvas.width / 2, 280);
+      ctx.font = '16px sans-serif';
+      ctx.fillText('スタートを押してもう一度', canvas.width / 2, 320);
+    }
+
+    function update() {
+      if (!running) return;
+
+      frame++;
+      spawnTimer++;
+      if (spawnTimer > 80 + Math.random() * 40) {
+        addObstacle();
+        spawnTimer = 0;
+      }
+
+      speed += 0.0025;
+
+      player.vy += player.gravity;
+      player.y += player.vy;
+      if (player.y >= groundY) {
+        player.y = groundY;
+        player.vy = 0;
+        player.onGround = true;
+      }
+
+      obstacles.forEach(o => {
+        o.x -= speed;
+        if (!o.passed && o.x + o.w < player.x) {
+          o.passed = true;
+          score++;
+          scoreEl.textContent = score;
+        }
+        if (hit(player, o)) endGame();
+      });
+
+      obstacles = obstacles.filter(o => o.x + o.w > -10);
+    }
+
+    function drawBackground() {
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(0, groundY + player.h, canvas.width, canvas.height - (groundY + player.h));
+
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.beginPath();
+      ctx.arc(300, 110, 34, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (let i = 0; i < 3; i++) {
+        const baseX = (frame * 0.25 + i * 140) % (canvas.width + 120) - 60;
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.beginPath();
+        ctx.arc(baseX, 120 + i * 25, 18, 0, Math.PI * 2);
+        ctx.arc(baseX + 20, 116 + i * 25, 22, 0, Math.PI * 2);
+        ctx.arc(baseX + 42, 122 + i * 25, 16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawPlayer() {
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(player.x, player.y, player.w, player.h);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(player.x + 28, player.y + 8, 6, 6);
+    }
+
+    function drawObstacles() {
+      ctx.fillStyle = '#ef4444';
+      obstacles.forEach(o => ctx.fillRect(o.x, o.y, o.w, o.h));
+    }
+
+    function drawGuide() {
+      if (running) return;
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.fillText('Tap Jump', canvas.width / 2, 170);
+      ctx.font = '16px sans-serif';
+      ctx.fillText('スタートを押して開始', canvas.width / 2, 205);
+      ctx.fillText('画面タップでもジャンプ', canvas.width / 2, 232);
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawBackground();
+      drawObstacles();
+      drawPlayer();
+      drawGuide();
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    startBtn.addEventListener('click', resetGame);
+    jumpBtn.addEventListener('click', jump);
+    canvas.addEventListener('pointerdown', jump);
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' || e.code === 'ArrowUp') jump();
+    });
+
+    draw();
+    loop();
+  </script>
+</body>
+</html>
